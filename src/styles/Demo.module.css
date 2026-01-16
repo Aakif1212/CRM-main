@@ -1,0 +1,33 @@
+.input {
+  transition: none;
+
+  &:focus-within {
+    border: 1px solid #10d1fc;
+    box-shadow: 0 0 0px 4px #10d1fc40;
+    outline: none;
+  }
+
+  &:not(:focus-within):hover {
+    border: 1px solid #94a3b8;
+    outline: none;
+  }
+
+  &[data-invalid] {
+    border: 1px solid var(--mantine-color-error);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--mantine-color-error) 25%, transparent);
+  }
+}
+
+/* Select Component - Always show chevron down icon */
+.mantine-Select-rightSection {
+  pointer-events: none;
+}
+
+.mantine-Select-rightSection svg {
+  transform: none !important;
+}
+
+/* Hide the up chevron when dropdown is open */
+.mantine-Select-input[data-expanded="true"] .mantine-Select-rightSection svg {
+  transform: none !important;
+}

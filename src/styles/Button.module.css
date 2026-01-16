@@ -1,0 +1,23 @@
+/* Back & Draft Button */
+.buttonBackDraft:hover {
+  border-color: #CBD5E1 !important;
+  color: #475569 !important;
+}
+
+.buttonBackDraft:disabled {
+  background-color: #F8FAFC !important;
+  border-color: #F8FAFC !important;
+  color: #475569 !important;
+}
+
+/* Next Button */
+.buttonNext:hover {
+  border-color: #10D1FC !important;
+  color: #10D1FC !important;
+  background-color: white !important;
+}
+
+.buttonNext:disabled {
+  background-color: #CCFAFF !important;
+  color: #5DE8FF !important;
+}

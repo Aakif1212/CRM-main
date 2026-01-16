@@ -1,0 +1,58 @@
+/* styles/phoneInput.css */
+
+.phone-input-wrapper {
+    position: relative;
+}
+
+.phone-input-custom .PhoneInputInput {
+    border: 1px solid #CBD5E1;
+    border-radius: 100px;
+    padding: 12px 12px 12px 52px;
+    font-size: 14px;
+    width: 100%;
+    height: 42px;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.phone-input-custom .PhoneInputInput:focus {
+    border-color: #10D1FC;
+    box-shadow: 0 0 0 1px #10D1FC;
+}
+
+.phone-input-custom .PhoneInputInput::placeholder {
+    color: #94A3B8;
+}
+
+.phone-input-custom .PhoneInputCountry {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1;
+}
+
+.phone-input-custom .PhoneInputCountryIcon {
+    width: 24px;
+    height: 18px;
+    border-radius: 2px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.phone-input-custom .PhoneInputCountrySelectArrow {
+    color: #475569;
+    margin-left: 4px;
+}
+
+.phone-input-custom .PhoneInputCountrySelect {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 100%;
+    z-index: 1;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+}

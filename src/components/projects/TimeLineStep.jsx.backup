@@ -1,0 +1,945 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Paper,
+  Text,
+  Box,
+  Grid,
+  Button,
+  TextInput,
+  NumberInput,
+  Flex,
+  ThemeIcon,
+  Input,
+  Loader,
+  Tooltip,
+  Select,
+} from "@mantine/core";
+import { DateInput } from "@mantine/dates";
+import "dayjs/locale/en";
+import { Dropzone } from "@mantine/dropzone";
+import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconDeviceFloppy,
+  IconX,
+  IconPlus,
+} from "@tabler/icons-react";
+import { useForm } from "@mantine/form";
+import { notifications } from "@mantine/notifications";
+import { useNavigate } from "react-router-dom";
+import {
+  useGetPropertyTimeline,
+  useCreatePropertyTimeline,
+  useUpdatePropertyMilestone,
+  useDeletePropertyMilestone,
+} from "../../hooks/useProperties";
+import { uploadFilesToAWS, uploadMultipleFilesToAWS } from "../../utils/awsHelper";
+import InfoHeading from "../shared/InfoHeading";
+import classes from "../../styles/Demo.module.css";
+import classesBtn from "../../styles/Button.module.css";
+import BasicHeading from "../shared/BasicHeading";
+
+const TimelineStep = ({ propertyId, onNext, onBack }) => {
+  const navigate = useNavigate();
+  const { data: existingTimeline = [], isLoading, refetch } = useGetPropertyTimeline(propertyId);
+  const createTimeline = useCreatePropertyTimeline();
+  const updateMilestone = useUpdatePropertyMilestone();
+  const deleteMilestone = useDeletePropertyMilestone();
+
+  const initialValuesRef = useRef(null);
+  const [uploading, setUploading] = useState({}); // { "<milestoneIdx>-<docKey>": true }
+
+  // -----------------------------------------------------------------------
+  //  Milestone templates (fields + documents)
+  // -----------------------------------------------------------------------
+  const milestoneTemplates = {
+    "Land Acquisition": {
+      label: "Land Acquisition",
+      fields: {
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        plotNumber: { label: "Plot Number", type: "text", required: true, icon: "/icons/hash.svg" },
+      },
+      documents: [
+        { label: "Ownership Certificate", key: "ownershipCertificate", max: 1 },
+        { label: "Purchase Agreement", key: "purchaseAgreement", max: 1 },
+      ],
+    },
+    "Designing & Planning": {
+      label: "Designing & Planning",
+      fields: {
+        startDate: { label: "Start Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        architectName: { label: "Architect Name", type: "text", required: true, icon: "/icons/user.svg" },
+      },
+      documents: [
+        { label: "Architectural Plans", key: "architecturalPlans", max: 1 },
+        { label: "Engineering Plans", key: "engineeringPlans", max: 1 },
+        { label: "Municipality / Authority Pre-Approval", key: "preApproval", max: 1 },
+      ],
+    },
+    "Permits & Approval": {
+      label: "Permits & Approval",
+      fields: {
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        permitNumber: { label: "Permit Number", type: "text", required: true, icon: "/icons/hash.svg" },
+        approvalAuthorityName: { label: "Approval Authority Name", type: "text", required: true, icon: "/icons/building.svg" },
+      },
+      documents: [
+        { label: "Building Permit", key: "buildingPermit", max: 1 },
+        { label: "Environmental / Utility Approvals", key: "environmentalApprovals", max: 1 },
+      ],
+    },
+    "Construction Start": {
+      label: "Construction Start",
+      fields: {
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        contractorName: { label: "Contractor Name", type: "text", required: true, icon: "/icons/user.svg" },
+        plannedBudget: { label: "Planned Budget", type: "number", required: true, icon: "/icons/dollar.svg" },
+      },
+      documents: [
+        { label: "Contractor Agreement", key: "contractorAgreement", max: 1 },
+        { label: "Insurance Certificate", key: "insuranceCertificate", max: 1 },
+        { label: "Construction Schedule", key: "constructionSchedule", max: 1 },
+      ],
+    },
+    "Construction Progress": {
+      label: "Construction Progress",
+      fields: {
+        startDate: { label: "Start Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        stageName: { label: "Stage", type: "select", required: true, icon: "/icons/layers.svg", options: [
+          "Planning",
+          "Designing",
+          "Pre-Construction",
+          "Under Construction",
+          "Structural Work",
+          "Finishing Stage",
+          "Near Completion",
+          "Completed",
+          "Ready for Handover",
+          "Delivered / Occupied",
+        ] },
+        progressPercentage: { label: "Progress Percentage", type: "number", required: true, icon: "/icons/percent.svg" },
+      },
+      documents: [
+        { label: "Progress Report / Inspection Certificate", key: "progressReport", max: 1 },
+        { label: "Site Photos / Videos", key: "sitePhotos", max: 5 },
+      ],
+    },
+    "Completion/Handover": {
+      label: "Completion/Handover",
+      fields: {
+        completionDate: { label: "Completion Date", type: "date", required: true, icon: "/icons/calendar.svg" },
+        contractorName: { label: "Contractor Name", type: "text", required: true, icon: "/icons/user.svg" },
+        finalCostReport: { label: "Final Cost Report", type: "number", required: true, icon: "/icons/dollar.svg" },
+      },
+      documents: [
+        { label: "Occupancy Certificate", key: "occupancyCertificate", max: 1 },
+        { label: "Final Inspection Report", key: "finalInspectionReport", max: 1 },
+        { label: "Warranty Documents", key: "warrantyDocuments", max: 1 },
+      ],
+    },
+  };
+
+  // -----------------------------------------------------------------------
+  //  Form definition
+  // -----------------------------------------------------------------------
+  const form = useForm({
+    initialValues: {
+      milestones: Object.keys(milestoneTemplates).map((key) => ({
+        milestoneType: key,
+        milestoneName: milestoneTemplates[key].label,
+        status: "Pending",
+        progressPercentage: 0,
+        fields: {},
+        documents: [],
+      })),
+    },
+    validate: {
+      // Full validation only for final "Next" (not draft)
+      milestones: (milestones) => {
+        const errors = milestones.map((milestone) => {
+          const tmpl = milestoneTemplates[milestone.milestoneType];
+          const fieldErr = {};
+          Object.entries(tmpl.fields).forEach(([k, f]) => {
+            if (f.required && (!milestone.fields[k] || milestone.fields[k] === "")) {
+              fieldErr[k] = `${f.label} is required`;
+            }
+            if (k === "progressPercentage" && milestone.fields[k] != null) {
+              const v = Number(milestone.fields[k]);
+              if (v < 0 || v > 100) fieldErr[k] = "Must be 0-100";
+            }
+          });
+
+          const docErr = {};
+          tmpl.documents.forEach((d) => {
+            const uploaded = milestone.documents.filter((doc) => doc.label === d.label);
+            if (uploaded.length === 0) docErr[d.key] = `${d.label} is required`;
+          });
+
+          return Object.keys(fieldErr).length || Object.keys(docErr).length
+            ? { fields: fieldErr, documents: docErr }
+            : null;
+        });
+        return errors.some((e) => e) ? errors : null;
+      },
+    },
+  });
+
+  // -----------------------------------------------------------------------
+  //  Load existing timeline
+  // -----------------------------------------------------------------------
+  useEffect(() => {
+    if (existingTimeline?.length) {
+      const mapped = Object.keys(milestoneTemplates).map((key) => {
+        const existing = existingTimeline.find((m) => m.milestoneType === key);
+        if (existing) {
+          return {
+            id: existing.id,
+            milestoneType: existing.milestoneType,
+            milestoneName: existing.milestoneName,
+            status: existing.status,
+            progressPercentage: existing.progressPercentage,
+            fields: existing.fields || {},
+            // Ensure documents is always an array and properly structured
+            documents: Array.isArray(existing.documents) 
+              ? existing.documents.map(doc => ({
+                  label: doc.label || doc.documentName || '',
+                  url: doc.url || doc.fileUrl || doc.documentUrl || ''
+                })).filter(doc => doc.url && doc.label) // Filter out invalid documents
+              : [],
+          };
+        }
+        return {
+          milestoneType: key,
+          milestoneName: milestoneTemplates[key].label,
+          status: "Pending",
+          progressPercentage: 0,
+          fields: {},
+          documents: [],
+        };
+      });
+      
+      // Only update if this is the first load or if data has changed
+      if (!initialValuesRef.current) {
+        form.setValues({ milestones: mapped });
+        initialValuesRef.current = { milestones: mapped };
+      } else {
+        // On subsequent loads (e.g., when coming back), update documents if they've changed
+        const currentMilestones = form.values.milestones;
+        let hasDocumentChanges = false;
+        
+        mapped.forEach((newMilestone, idx) => {
+          const currentMilestone = currentMilestones[idx];
+          if (currentMilestone && newMilestone.id === currentMilestone.id) {
+            const currentDocsStr = JSON.stringify(currentMilestone.documents || []);
+            const newDocsStr = JSON.stringify(newMilestone.documents || []);
+            if (currentDocsStr !== newDocsStr) {
+              form.setFieldValue(`milestones.${idx}.documents`, newMilestone.documents);
+              hasDocumentChanges = true;
+            }
+          }
+        });
+        
+        if (hasDocumentChanges) {
+          // Update initialValuesRef to reflect the new state
+          initialValuesRef.current = { milestones: mapped };
+        }
+      }
+    }
+  }, [existingTimeline]);
+
+
+  // -----------------------------------------------------------------------
+  //  Helpers – change detection
+  // -----------------------------------------------------------------------
+  const hasChanges = () => {
+    if (!initialValuesRef.current) return false;
+    return JSON.stringify(form.values) !== JSON.stringify(initialValuesRef.current);
+  };
+
+  const hasMilestoneChanged = (idx) => {
+    if (!initialValuesRef.current) return true;
+    return (
+      JSON.stringify(form.values.milestones[idx]) !==
+      JSON.stringify(initialValuesRef.current.milestones[idx])
+    );
+  };
+
+  const getChangedMilestones = () =>
+    form.values.milestones
+      .map((m, i) => ({ m, i }))
+      .filter(({ i }) => hasMilestoneChanged(i))
+      .map(({ m }) => m);
+
+  // -----------------------------------------------------------------------
+  //  Field change handler
+  // -----------------------------------------------------------------------
+  const handleFieldChange = (milestoneIdx, fieldKey, value) => {
+    form.setFieldValue(`milestones.${milestoneIdx}.fields.${fieldKey}`, value);
+    form.clearFieldError(`milestones.${milestoneIdx}.fields.${fieldKey}`);
+  };
+
+  // -----------------------------------------------------------------------
+  //  Document upload (single loader, UI = DocumentsStep)
+  // -----------------------------------------------------------------------
+  const handleFileUpload = async (milestoneIdx, docKey, docLabel, files, max) => {
+    if (!files || files.length === 0) {
+      notifications.show({
+        title: "No files selected",
+        message: "Please select at least one file to upload.",
+        color: "red",
+      });
+      return;
+    }
+
+    const uploadId = `${milestoneIdx}-${docKey}`;
+    setUploading((p) => ({ ...p, [uploadId]: true }));
+
+    try {
+      const dateTime = Date.now();
+      const folder = `timeline/${milestoneTemplates[
+        form.values.milestones[milestoneIdx].milestoneType
+      ].label
+        .toLowerCase()
+        .replace(/\s+/g, "_")}`;
+
+      let uploaded = [];
+
+      // Upload files to AWS
+      if (max === 1) {
+        if (!files[0]) {
+          throw new Error("No file provided");
+        }
+        const url = await uploadFilesToAWS(files[0], dateTime, "documents", folder);
+        if (!url) {
+          throw new Error("Failed to upload file to AWS");
+        }
+        uploaded = [{ label: docLabel, url }];
+      } else {
+        const res = await uploadMultipleFilesToAWS(files, "documents", folder, "", null);
+        if (!res || !res.success || res.success.length === 0) {
+          throw new Error("Failed to upload files to AWS");
+        }
+        uploaded = res.success.map((f) => ({ label: docLabel, url: f.url }));
+      }
+
+      if (uploaded.length === 0) {
+        throw new Error("No files were uploaded successfully");
+      }
+
+      // Append to existing docs of the same label (max limit respected)
+      const current = form.values.milestones[milestoneIdx].documents || [];
+      const sameLabel = current.filter((d) => d.label === docLabel);
+      const remaining = max - sameLabel.length;
+
+      if (remaining <= 0) {
+        notifications.show({
+          title: "Limit reached",
+          message: `Maximum ${max} file(s) allowed for ${docLabel}`,
+          color: "yellow",
+        });
+        setUploading((p) => ({ ...p, [uploadId]: false }));
+        return;
+      }
+
+      const toAdd = uploaded.slice(0, remaining);
+      const newDocs = [...current.filter((d) => d.label !== docLabel), ...toAdd];
+
+      // Update form immediately for UI feedback
+      form.setFieldValue(`milestones.${milestoneIdx}.documents`, newDocs);
+
+      // Save to backend immediately to prevent data loss
+      const milestone = { ...form.values.milestones[milestoneIdx] };
+      const updatedMilestone = {
+        ...milestone,
+        documents: newDocs,
+        fields: convertFieldsForSubmit(milestone.fields),
+      };
+
+      let saveSuccess = false;
+
+      if (milestone.id) {
+        // Update existing milestone
+        try {
+          const response = await updateMilestone.mutateAsync({
+            propertyId: propertyId,
+            milestoneId: milestone.id,
+            data: updatedMilestone,
+            isDraft: true,
+          });
+          
+          // Update initialValuesRef to track the saved state
+          if (initialValuesRef.current) {
+            const updatedMilestones = [...initialValuesRef.current.milestones];
+            updatedMilestones[milestoneIdx] = {
+              ...updatedMilestone,
+              id: milestone.id,
+            };
+            initialValuesRef.current = { milestones: updatedMilestones };
+          }
+          
+          saveSuccess = true;
+          
+          // Refetch to ensure data is synced
+          try {
+            await refetch();
+          } catch (refetchError) {
+            console.error("Error refetching timeline:", refetchError);
+          }
+        } catch (error) {
+          console.error("Error saving document to backend:", error);
+          notifications.show({
+            title: "Upload Warning",
+            message: error.response?.data?.message || "Document uploaded but failed to save. Please try saving again.",
+            color: "yellow",
+          });
+        }
+      } else {
+        // Create new milestone if it doesn't exist yet
+        try {
+          const result = await createTimeline.mutateAsync({
+            propertyId: propertyId,
+            milestones: [updatedMilestone],
+            isDraft: true,
+          });
+          
+          // Update form with the milestone ID from backend response
+          if (result?.data?.milestones?.[0]?.id) {
+            const milestoneWithId = {
+              ...updatedMilestone,
+              id: result.data.milestones[0].id,
+            };
+            const updatedMilestones = [...form.values.milestones];
+            updatedMilestones[milestoneIdx] = milestoneWithId;
+            form.setFieldValue(`milestones.${milestoneIdx}`, milestoneWithId);
+            
+            // Update initialValuesRef after creation
+            if (initialValuesRef.current) {
+              initialValuesRef.current.milestones[milestoneIdx] = milestoneWithId;
+            } else {
+              initialValuesRef.current = { milestones: updatedMilestones };
+            }
+            
+            saveSuccess = true;
+            
+            // Refetch to ensure data is synced
+            try {
+              await refetch();
+            } catch (refetchError) {
+              console.error("Error refetching timeline:", refetchError);
+            }
+          } else {
+            throw new Error("Milestone created but no ID returned");
+          }
+        } catch (error) {
+          console.error("Error creating milestone with document:", error);
+          notifications.show({
+            title: "Upload Warning",
+            message: error.response?.data?.message || "Document uploaded but failed to save. Please try saving again.",
+            color: "yellow",
+          });
+        }
+      }
+
+      if (saveSuccess) {
+        notifications.show({
+          title: "Success",
+          message: `${docLabel} uploaded and saved successfully`,
+          color: "green",
+        });
+      }
+    } catch (e) {
+      console.error("Upload error:", e);
+      notifications.show({
+        title: "Upload failed",
+        message: e.message || "Failed to upload document. Please try again.",
+        color: "red",
+      });
+    } finally {
+      setUploading((p) => ({ ...p, [uploadId]: false }));
+    }
+  };
+
+  const handleRemoveDocument = async (milestoneIdx, url) => {
+    const milestone = form.values.milestones[milestoneIdx];
+    const newDocs = milestone.documents.filter((d) => d.url !== url);
+    form.setFieldValue(`milestones.${milestoneIdx}.documents`, newDocs);
+
+    if (milestone.id) {
+      try {
+        await updateMilestone.mutateAsync({
+          propertyId: propertyId,
+          milestoneId: milestone.id,
+          data: {
+            ...milestone,
+            documents: newDocs,
+            fields: convertFieldsForSubmit(milestone.fields),
+          },
+          isDraft: true,
+        });
+      } catch (_) { }
+    }
+  };
+
+  const convertFieldsForSubmit = (fields) =>
+    Object.fromEntries(
+      Object.entries(fields).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])
+    );
+
+  // -----------------------------------------------------------------------
+  //  SAVE AS DRAFT
+  // -----------------------------------------------------------------------
+  const handleSaveAsDraft = async () => {
+    const changed = getChangedMilestones();
+
+    if (changed.length === 0) {
+      notifications.show({
+        title: "No changes",
+        message: "No changes detected. Returning to dashboard.",
+        color: "yellow",
+      });
+      navigate("/developer/dashboard");
+      return;
+    }
+
+    try {
+      const newOnes = changed.filter((m) => !m.id);
+      const existing = changed.filter((m) => m.id);
+
+      if (newOnes.length) {
+        await createTimeline.mutateAsync({
+          propertyId: propertyId, // CHANGED from propertyId
+          milestones: newOnes.map((m) => ({
+            ...m,
+            fields: convertFieldsForSubmit(m.fields),
+          })),
+          isDraft: true,
+        });
+      }
+
+      for (const m of existing) {
+        await updateMilestone.mutateAsync({
+          propertyId: propertyId,
+          milestoneId: m.id,
+          data: {
+            ...m,
+            fields: convertFieldsForSubmit(m.fields),
+          },
+          isDraft: true,
+        });
+      }
+
+      initialValuesRef.current = { ...form.values };
+      notifications.show({
+        title: "Saved as Draft",
+        message: `${changed.length} milestone(s) saved.`,
+        color: "green",
+      });
+    } catch (e) {
+      notifications.show({
+        title: "Error",
+        message: "Could not save draft.",
+        color: "red",
+      });
+    } finally {
+      navigate("/developer/dashboard");
+    }
+  };
+
+  // -----------------------------------------------------------------------
+  //  SUBMIT (final Next)
+  // -----------------------------------------------------------------------
+  const handleSubmit = async () => {
+    const { hasErrors } = form.validate();
+    if (hasErrors) {
+      notifications.show({
+        title: "Validation Error",
+        message: "Fill all required fields and upload required documents.",
+        color: "red",
+      });
+      return;
+    }
+
+    const changed = getChangedMilestones();
+    const newOnes = changed.filter((m) => !m.id);
+    const existing = changed.filter((m) => m.id);
+
+    try {
+      if (newOnes.length) {
+        await createTimeline.mutateAsync({
+          propertyId: propertyId,
+          milestones: newOnes.map((m) => ({
+            ...m,
+            fields: convertFieldsForSubmit(m.fields),
+          })),
+          isDraft: false,
+        });
+      }
+      for (const m of existing) {
+        await updateMilestone.mutateAsync({
+          propertyId: propertyId,
+          milestoneId: m.id,
+          data: {
+            ...m,
+            fields: convertFieldsForSubmit(m.fields),
+          },
+          isDraft: false,
+        });
+      }
+
+      initialValuesRef.current = { ...form.values };
+      if (changed.length) {
+        notifications.show({
+          title: "Success",
+          message: `${changed.length} milestone(s) saved.`,
+          color: "green",
+        });
+      }
+      onNext();
+    } catch (e) {
+      notifications.show({
+        title: "Error",
+        message: "Failed to save timeline.",
+        color: "red",
+      });
+    }
+  };
+
+  // -----------------------------------------------------------------------
+  //  Render field
+  // -----------------------------------------------------------------------
+  const renderField = (mIdx, fKey, f) => {
+    const val = form.values.milestones[mIdx].fields[fKey];
+    const err = form.errors.milestones?.[mIdx]?.fields?.[fKey];
+
+    switch (f.type) {
+      case "date":
+        return (
+          <Box>
+            <Text fw={600} size="16px" mb={8}>
+              {f.label}
+              {f.required && <span style={{ color: "red" }}>*</span>}
+            </Text>
+            <DateInput
+              radius="999px"
+              placeholder={f.placeholder ?? f.label}
+              value={val ? new Date(val) : null}
+              leftSection={<ThemeIcon variant="transparent" size={20}><img src={f.icon} alt="" /></ThemeIcon>}
+              onChange={(v) => handleFieldChange(mIdx, fKey, v)}
+              clearable
+              valueFormat="DD/MM/YYYY"
+              classNames={classes}
+              styles={{
+                label: { fontWeight: 700, marginBottom: 6, color: "#475569" },
+                input: { padding: "10px 12px", paddingLeft: 36, height: 42 },
+              }}
+            />
+            {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+          </Box>
+        );
+
+      case "number":
+        return (
+          <Box>
+            <Text fw={600} size="16px" mb={8}>
+              {f.label}
+              {f.required && <span style={{ color: "red" }}>*</span>}
+            </Text>
+            <NumberInput
+              value={val ?? ""}
+              placeholder={f.placeholder ?? f.label}
+              leftSection={<ThemeIcon variant="transparent" size={20}><img src={f.icon} alt="" /></ThemeIcon>}
+              onChange={(v) => handleFieldChange(mIdx, fKey, v)}
+              min={fKey === "progressPercentage" ? 0 : undefined}
+              max={fKey === "progressPercentage" ? 100 : undefined}
+              classNames={classes}
+              styles={{
+                label: { fontWeight: 700, marginBottom: 6, color: "#475569" },
+                input: { padding: "10px 12px", paddingLeft: 36, height: 42 },
+              }}
+            />
+            {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+          </Box>
+        );
+
+      case "select":
+        return (
+          <Box>
+            <Text fw={600} size="16px" mb={8}>
+              {f.label}
+              {f.required && <span style={{ color: "red" }}>*</span>}
+            </Text>
+            <Select
+              value={val ?? null}
+              placeholder={f.placeholder ?? `Select ${f.label}`}
+              data={f.options || []}
+              leftSection={<ThemeIcon variant="transparent" size={20}><img src={f.icon} alt="" /></ThemeIcon>}
+              onChange={(v) => handleFieldChange(mIdx, fKey, v)}
+              classNames={classes}
+              radius="xl"
+              searchable
+              styles={{
+                label: { fontWeight: 700, marginBottom: 6, color: "#475569" },
+                input: { padding: "10px 12px", paddingLeft: 36, height: 42 },
+              }}
+            />
+            {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+          </Box>
+        );
+
+      default:
+        return (
+          <Box>
+            <Text fw={600} size="16px" mb={8}>
+              {f.label}
+              {f.required && <span style={{ color: "red" }}>*</span>}
+            </Text>
+            <Input
+              placeholder={f.placeholder ?? f.label}
+              value={val ?? ""}
+              leftSection={<ThemeIcon variant="transparent" size={20}><img src={f.icon} alt="" /></ThemeIcon>}
+              onChange={(e) => handleFieldChange(mIdx, fKey, e.currentTarget.value)}
+              classNames={classes}
+              radius="xl"
+              styles={{
+                label: { fontWeight: 700, marginBottom: 6, color: "#475569" },
+                input: { padding: "10px 12px", paddingLeft: 36, height: 42 },
+              }}
+            />
+            {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+          </Box>
+        );
+    }
+  };
+
+  // -----------------------------------------------------------------------
+  //  Render document upload (identical to DocumentsStep)
+  // -----------------------------------------------------------------------
+  const renderDocumentUpload = (mIdx, doc) => {
+    const milestone = form.values.milestones[mIdx];
+    const uploaded = milestone.documents.filter((d) => d.label === doc.label);
+    const uploadKey = `${mIdx}-${doc.key}`;
+    const isUploading = !!uploading[uploadKey];
+    const err = form.errors.milestones?.[mIdx]?.documents?.[doc.key];
+
+    // ----- Empty state (dropzone) -----
+    if (uploaded.length === 0) {
+      return (
+        <Box key={doc.key}>
+          <Text fw={500} mb={6}>
+            {doc.label} <span style={{ color: "red" }}>*</span>
+          </Text>
+
+          <Dropzone
+            onDrop={(files) => handleFileUpload(mIdx, doc.key, doc.label, files, doc.max)}
+            multiple={doc.max > 1}
+            maxFiles={doc.max}
+            className="border-2 border-dashed border-gray-300 rounded-lg hover:border-blue-400 transition"
+          >
+            <div className="w-full flex items-center justify-center text-center py-6">
+              {isUploading ? (
+                <div className="flex flex-col items-center">
+                  <Loader size="md" color="#10D1FC" />
+                  <p className="mt-2 text-gray-500">Uploading...</p>
+                </div>
+              ) : (
+                <div>
+                  <div className="mx-auto flex items-center justify-center">
+                    <div className="w-14 h-14 mx-auto mb-3">
+                      <img src="/icons/upload-icon-gray.svg" alt="upload" className="w-full h-full object-contain" />
+                    </div>
+                  </div>
+                  <p className="text-md font-medium text-slate-800">
+                    Drop files here or <br />
+                    <span className="text-[#10D1FC] underline cursor-pointer">browse</span>
+                  </p>
+                </div>
+              )}
+            </div>
+          </Dropzone>
+
+          {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+        </Box>
+      );
+    }
+
+    // ----- Files already uploaded -----
+    const atLimit = uploaded.length >= doc.max;
+
+    return (
+      <Box key={doc.key}>
+        <Text fw={500} mb={6}>
+          {doc.label} <span style={{ color: "red" }}>*</span>
+        </Text>
+
+        <div className="border border-dashed border-gray-300 p-4">
+          <Flex wrap="wrap" gap="lg">
+            {uploaded.map((file, i) => (
+              <Tooltip key={i} label={file.url.split("/").pop()}>
+                <div className="border border-transparent overflow-hidden rounded-lg size-22 flex items-center justify-center text-gray-400 relative">
+                  <img src="/icons/file.svg" alt="" className="size-full bg-primary/10 p-4" />
+                  <IconX
+                    onClick={() => handleRemoveDocument(mIdx, file.url)}
+                    className="absolute top-1 right-1 text-red-500 cursor-pointer size-4 hover:size-5 transition-all"
+                  />
+                </div>
+              </Tooltip>
+            ))}
+
+            {/* + button (only if not at max) */}
+            {!atLimit && (
+              <Box
+                onClick={() => {
+                  const input = document.createElement("input");
+                  input.type = "file";
+                  input.multiple = doc.max > 1;
+                  input.onchange = async (e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (files.length) await handleFileUpload(mIdx, doc.key, doc.label, files, doc.max);
+                  };
+                  input.click();
+                }}
+                className="border border-gray-300 rounded-lg size-22 flex items-center justify-center text-gray-400 cursor-pointer hover:bg-gray-100"
+              >
+                {isUploading ? <Loader size="sm" /> : <IconPlus />}
+              </Box>
+            )}
+          </Flex>
+        </div>
+
+        {err && <Text size="xs" c="red" mt={4}>{err}</Text>}
+      </Box>
+    );
+  };
+
+  // -----------------------------------------------------------------------
+  //  Loading UI
+  // -----------------------------------------------------------------------
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="flex flex-col items-center">
+          <div className="w-12 h-12 border-4 border-[#10D1FC] border-t-transparent rounded-full animate-spin mb-4" />
+          <div className="text-lg text-gray-600">Loading Timeline...</div>
+        </div>
+      </div>
+    );
+  }
+
+  // -----------------------------------------------------------------------
+  //  Main render
+  // -----------------------------------------------------------------------
+  return (
+    <Box pt="lg">
+      <div className="mb-8">
+        <h2 className="text-2xl font-bold text-gray-900 mb-1">Project Timeline</h2>
+        <p className="text-[16px] text-[#6B7280] font-normal leading-[24px]">
+          Project details and milestone planning
+        </p>
+      </div>
+
+      <Paper withBorder p="lg">
+        {form.values.milestones.map((milestone, mIdx) => {
+          const tmpl = milestoneTemplates[milestone.milestoneType];
+          return (
+            <Flex gap="md" mb="lg" key={mIdx}>
+              {/* Timeline line (desktop) */}
+              <div className="md:flex flex-col gap-2 items-center hidden">
+                <div className="size-4 border-2 border-[#10D1FC] bg-white rounded-full shrink-0" />
+                {mIdx < form.values.milestones.length - 1 && (
+                  <div className="border-l-2 border-[#10D1FC] h-full rounded-full" />
+                )}
+              </div>
+
+              <Box w="100%">
+                <Paper withBorder p="md" radius="md">
+                  <BasicHeading>
+                    <span className="font-bold">{tmpl.label}</span>
+                  </BasicHeading>
+
+                  {/* Fields */}
+                  <Grid gutter="md" mt="md">
+                    {Object.entries(tmpl.fields).map(([fKey, f]) => (
+                      <Grid.Col
+                        span={{ base: 12, md: 12 / Object.keys(tmpl.fields).length }}
+                        key={fKey}
+                      >
+                        {renderField(mIdx, fKey, f)}
+                      </Grid.Col>
+                    ))}
+                  </Grid>
+
+                  {/* Documents */}
+                  {tmpl.documents.length > 0 && (
+                    <Grid gutter="md" mt="md">
+                      {tmpl.documents.map((doc) => (
+                        <Grid.Col
+                          span={{ base: 12, md: 12 / tmpl.documents.length }}
+                          key={doc.key}
+                        >
+                          {renderDocumentUpload(mIdx, doc)}
+                        </Grid.Col>
+                      ))}
+                    </Grid>
+                  )}
+                </Paper>
+              </Box>
+            </Flex>
+          );
+        })}
+        <Button className="mr-2" style={{ border: "1px solid rgb(195, 194, 194)", background: "rgb(230, 230, 230)", color: "#4B5563",fontSize: "14px" ,fontWeight:"800"    }} leftSection={<IconPlus size={16} />}>Add Milestone</Button>
+        <Button className="mr-2" style={{ border: "1px solid #10D1FC", background: "#10D1FC", color: "#fff",fontSize: "14px" ,fontWeight:"800"}}>Save</Button>
+      </Paper>
+
+      {/* Action Buttons */}
+      <div className="flex items-center justify-between mt-8">
+        <Button
+          leftSection={<IconArrowLeft size={16} />}
+          onClick={onBack}
+          disabled={
+            createTimeline.isPending ||
+            updateMilestone.isPending ||
+            Object.values(uploading).some((v) => v)
+          }
+          styles={{ root: { border: "1px solid #CBD5E1", background: "white", color: "#475569" } }}
+          className={classesBtn.buttonBackDraft}
+        >
+          Back
+        </Button>
+
+        <div className="flex items-center gap-3">
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            onClick={handleSaveAsDraft}
+            disabled={
+              createTimeline.isPending ||
+              updateMilestone.isPending ||
+              Object.values(uploading).some((v) => v)
+            }
+            styles={{ root: { border: "1px solid #CBD5E1", background: "white", color: "#475569" } }}
+            className={classesBtn.buttonBackDraft}
+          >
+            Save as drafts
+          </Button>
+
+          <Button
+            rightSection={<IconArrowRight size={16} />}
+            onClick={handleSubmit}
+            disabled={
+              createTimeline.isPending ||
+              updateMilestone.isPending ||
+              Object.values(uploading).some((v) => v)
+            }
+            styles={{ root: { border: "1px solid #10D1FC", background: "#10D1FC", color: "#fff" } }}
+            className={classesBtn.buttonNext}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
+    </Box>
+  );
+};
+
+export default TimelineStep;
